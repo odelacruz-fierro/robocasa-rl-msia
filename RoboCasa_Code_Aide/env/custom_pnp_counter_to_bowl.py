@@ -167,4 +167,4 @@ def register_custom_env():
     import robosuite
     from robosuite.environments.base import register_env
     
-    register_env(MyPnPCounterToCab)
+    register_env(MyPnPCounterToBowl)

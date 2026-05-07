@@ -14,7 +14,7 @@ from env import MyPnPCounterToBowl, MyMicrowavePressButton, PnPBowl, Float32Wrap
 import robosuite
 from robosuite.controllers import load_composite_controller_config
 from robosuite.wrappers.gym_wrapper import GymWrapper
-from stable_baselines3 import TQC
+from sb3_contrib import TQC
 from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import ProgressBarCallback
 from stable_baselines3.common.monitor import Monitor
@@ -143,7 +143,7 @@ def main():
             batch_size=256,
             ent_coef='auto_0.1',
             target_entropy='auto',
-            train_freq=args.n_evs,
+            train_freq=args.n_envs,
             gradient_steps=args.n_envs,
             learning_starts=10_000,
             tau=0.03,
