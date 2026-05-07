@@ -583,7 +583,11 @@ Plusieurs entraînements ont été menés afin d'identifier le modèle qui perme
 - Finalement c'est le scénario 3 qui a donnée le meilleur résultat: il se rapproche de l'objet et est capable de le placer dans le placard. 
 
 ---
-**C'est donc le modèle qui correspond au scénario 3 et la video qui lui correspond qui sont inclus dans le livrable de ce projet.**
+**C'est donc le modèle qui correspond au scénario 3 et la video qui lui correspond qui sont inclus dans le livrable de ce projet :**
+
+- `models/bc_model_robot_w_obs_no_cv.pth` contient le modèle.
+
+- `videos/BehavioralCloning.mp4` pour la vidéo.
 
 ---
 
