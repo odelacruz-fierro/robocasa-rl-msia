@@ -43,4 +43,4 @@ We explore the following approaches:
 
 - Reward shaping
 - Curriculum learning
-- Imitation learning + Reinforcement learning hybrid :contentReference[oaicite:4]{index=4}
+- Imitation learning + Reinforcement learning hybrid
