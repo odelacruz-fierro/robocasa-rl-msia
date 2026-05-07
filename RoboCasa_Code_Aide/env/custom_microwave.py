@@ -53,88 +53,57 @@ class MyMicrowavePressButton(TurnOnMicrowave):
                 return fixture
         raise RuntimeError("Microwave fixture non trouvé !")
 
+
+    def step(self, action):
+        obs, reward, done, info = super().step(action)
+        info.update(self._last_reward_info)
+        
+        return obs, reward, done, info
+
+    def reset(self, **kwargs):
+        self._last_reward_info: dict[str, float] = {}
+        return super().reset(**kwargs)
+
     def reward(self, action=None):
         microwave = self._get_microwave()
         button_id = self.sim.model.geom_name2id(
-            "{}start_button".format(microwave.naming_prefix)
+        "{}start_button".format(microwave.naming_prefix)
         )
-        button_pos  = self.sim.data.geom_xpos[button_id]   # pylint: disable=no-member
+        button_pos  = self.sim.data.geom_xpos[button_id]
         gripper_pos = self.sim.data.site_xpos[              # pylint: disable=no-member
             self.robots[0].eef_site_id["right"]
         ]
+        to_button=button_pos-gripper_pos
         microwave_mat = self.sim.data.body_xmat[            # pylint: disable=no-member
         self.sim.model.body_name2id(microwave.root_body)
         ].reshape(3, 3)
-        # Axe X du microwave = facade → direction d'approche
         approach_axis = microwave_mat[:, 0]
-        to_button=button_pos-gripper_pos
-        button_distance_euclidienne = np.linalg.norm(to_button)
-
         dist_axiale  = float(np.dot(to_button, approach_axis))
-        dist_radiale = float(np.linalg.norm(
-            to_button - dist_axiale * approach_axis
-        ))
-
-        # Angle du cône : 30° = tan(30°) ≈ 0.577
-        # Le gripper est dans le cône si dist_radiale < tan(angle) * dist_axiale
+        button_distance_euclidienne = np.linalg.norm(to_button)
+        r_reach = 0.7 * np.exp(-3 * button_distance_euclidienne)
+       
         cone_angle_tan = np.tan(np.radians(30))
+        dist_radiale = float(np.linalg.norm(to_button - dist_axiale * approach_axis))
         in_cone = (dist_axiale > 0) and (dist_radiale < cone_angle_tan * dist_axiale)
-
-        # etape 1 — Récompense d'approche (exponentielle)
-        r_reach = 5.0 * np.exp(-1.5 * button_distance_euclidienne)
-        
-        # etape 2 - Récompense de cône d'approche
         r_cone = 0.0
-        if in_cone:  # Activer uniquement si dans le cône
+        
+        if in_cone:  
             angle_ratio = dist_radiale / max(dist_axiale * cone_angle_tan, 1e-6)
             angle_ratio = np.clip(angle_ratio, 0.0, 1.0)
-            # 1.0 si parfaitement dans l'axe, 0.0 si hors cône
-            r_cone = 3.0 * (1.0 - angle_ratio) * np.exp(-1.5 * button_distance_euclidienne)
-            # Bonus alignement — actif seulement dans les 30cm du bouton
-            # pour ne pas perturber l'exploration à distance
-
-        r_alignment = 0.0
-        if button_distance_euclidienne < 0.50:
-            gripper_to_button = button_pos - gripper_pos
-            norm = np.linalg.norm(gripper_to_button)
-            if norm > 1e-6:
-                gripper_to_button = gripper_to_button / norm
-                # Axe Z du gripper (axe d'approche pour PandaOmron)
-                gripper_mat = self.sim.data.site_xmat[    # pylint: disable=no-member
-                    self.robots[0].eef_site_id["right"]
-                ].reshape(3, 3)
-                gripper_forward = -gripper_mat[:, 0]       # colonne Z = axe d'approche
-                alignment = float(np.dot(gripper_forward, gripper_to_button))
-                alignment = np.clip(alignment, -1.0, 1.0)
-                # Entre 0 et 1 — 1 = parfaitement aligné
-                weight = 1.0 - (button_distance_euclidienne / 0.50)
-                r_alignment = 2*weight * ((alignment + 1.0) / 2.0)
-
-            # Bonus pour alignement parfait
-                if alignment > 0.95:
-                    r_alignment += 0.5 * weight 
-                
-        # Stage 2 — contact
-        button_pressed = self.check_contact(
-            self.robots[0].gripper["right"],
-            "{}start_button".format(microwave.naming_prefix)
-        )
-        r_press = 10.0 if button_pressed else 0.0
-
-        # Stage 3 — succès
-        r_success = 20.0 if self._check_success() else 0.0
-
-        self._last_reward_components = {
-            "r_reach": float(r_reach),
-            "r_cone": float(r_cone),
-            "r_alignment": float(r_alignment),
-            "r_press": float(r_press),
-            "r_success": float(r_success),
+            r_cone = 2 * (1.0 - angle_ratio) * np.exp(-3 * button_distance_euclidienne)
+        
+        
+        r_success = 20.0 if self._check_success() else 0.0  
+        
+        self._last_reward_info = {
+            "r_reach":   r_reach,
+            "r_cone":   r_cone,
+            "r_success": r_success,
         }
+          
+        return r_reach+r_cone+r_success
 
-        # max() pour les stages + bonus alignement additif
-        return max(r_reach+ r_cone, r_press, r_success) + r_alignment
-       
+
     #pour que le robot trouve le bouton fonction ajoutée
     def _get_observations(self, **kwargs):
         obs = super()._get_observations(**kwargs)
@@ -170,10 +139,6 @@ class MyMicrowavePressButton(TurnOnMicrowave):
             info["episode"] = {}
         info["episode"]["button_distance_euclidienne"] = dist
 
-        if hasattr(self, "_last_reward_components"):
-            info.update(self._last_reward_components)
-            info["button_distance"] = dist
-
         # Calcul alignement
         gripper_to_button = button_pos - gripper_pos
         norm = np.linalg.norm(gripper_to_button)
@@ -199,4 +164,4 @@ def register_custom_env():
     import robosuite
     from robosuite.environments.base import register_env
     
-    register_env(MyPnPCounterToCab)
+    register_env(MyMicrowavePressButton)

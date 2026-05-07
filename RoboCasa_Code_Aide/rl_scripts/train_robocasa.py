@@ -10,7 +10,7 @@ import numpy as np
 # Add parent directory to path to import env module
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from env import MyPnPCounterToBowl, MyMicrowavePressButton, PnPBowl, Float32Wrapper, FixedObsWrapper
+from env import MyPnPCounterToBowl, MyMicrowavePressButton, PnPBowl, Float32Wrapper, FixedObsWrapper, InfoWrapper
 import robosuite
 from robosuite.controllers import load_composite_controller_config
 from robosuite.wrappers.gym_wrapper import GymWrapper
@@ -76,6 +76,7 @@ def make_env(args, rank):
         # cause observation space to not match actual observations. With keys=None, the
         # wrapper correctly handles the observation space.
         env = GymWrapper(env, keys=None)
+        env = InfoWrapper(env)
         env = Float32Wrapper(env)
 
         # Compute target_size dynamically from a sample reset
@@ -84,7 +85,7 @@ def make_env(args, rank):
             sample_obs = sample_obs[0]
         target_size = np.asarray(sample_obs).size
 
-        env = FixedObsWrapper(env, target_size=target_size)
+        env = FixedObsWrapper(env, target_size)
 
         # Wrap with Monitor for SB3 logging
         log_dir = f"/tmp/gym/{rank}"
@@ -155,26 +156,23 @@ def main():
         )
     elif args.task == "MicrowavePressButton":
         model = TQC(
-            env=env,
-            policy="MlpPolicy",
-            learning_rate=3e-4,
-            device=args.device,
-            buffer_size=1_000_000,
-            batch_size=2048,
-            ent_coef="auto",
-            target_entropy="auto",
-            train_freq=args.n_envs,
-            gradient_steps=2*args.n_envs,  # 4 updates GPU par step env → ~60-70% GPU
-            learning_starts=args.n_envs*500/2, #1000 avec 1 environnement
-            tau=0.005,
-            gamma=0.99,
-            top_quantiles_to_drop_per_net=2,   # TQC-specific: truncate top quantiles to reduce overestimation
-            policy_kwargs=dict(
-                n_quantiles=25,              # TQC-specific: number of quantiles per critic
-                n_critics=2,                 # number of critic networks
-            ),
-            verbose=1,
-        )
+                env=env,
+                policy="MlpPolicy",
+                learning_rate=2e-4,
+                device=args.device,
+                buffer_size=800_000, #mettre 500_000
+                batch_size=2048,
+                ent_coef="auto_0.1",
+                target_entropy="auto",
+                train_freq=(1,"step"),
+                gradient_steps=1,
+                learning_starts=10_000,
+                tau=0.004,
+                gamma=0.99, #tester avec 0.95 pour eviter attention au saut de reward
+                top_quantiles_to_drop_per_net=2, #origine j'avais 6 soit 6/25=24% 
+                policy_kwargs=dict(n_quantiles=25, n_critics=2),
+                verbose=1,
+            )
 
     model.learn(total_timesteps=args.steps, callback=ProgressBarCallback())
     # saving the model to a file

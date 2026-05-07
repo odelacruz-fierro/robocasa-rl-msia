@@ -56,3 +56,30 @@ class HorizonDoneWrapper(gym.Wrapper):
             truncated = True
             self._step_count = 0
         return obs, reward, terminated, truncated, info
+    
+class InfoWrapper(gym.Wrapper):
+    def step(self, action):
+        obs, reward, done, truncated, info = self.env.step(action)
+        
+        raw_env = self.env
+        while hasattr(raw_env, 'env'):
+            raw_env = raw_env.env
+
+        # Vérifier que c'est bien un env microwave
+        if not hasattr(raw_env, '_get_microwave'):
+            return obs, reward, done, truncated, info
+
+        try:
+            microwave = raw_env._get_microwave()
+            button_id = raw_env.sim.model.geom_name2id(
+                "{}start_button".format(microwave.naming_prefix)
+            )
+            button_pos  = raw_env.sim.data.geom_xpos[button_id]   # pylint: disable=no-member
+            gripper_pos = raw_env.sim.data.site_xpos[              # pylint: disable=no-member
+                raw_env.robots[0].eef_site_id["right"]
+            ]
+            info["button_distance"] = float(np.linalg.norm(gripper_pos - button_pos))
+        except Exception as e:
+            pass
+
+        return obs, reward, done, truncated, info
