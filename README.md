@@ -80,7 +80,7 @@ Training script is in the folder rl_scripts and allows to train models for three
 
 The dataset used contains examples done by a human operator for an atomic task of type "PickPlaceCounterToCabinet". The dataset can be downloaded with the following command :
 
-⁠ > python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
+⁠> python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
 
 For more information on the dataset [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html).
 It is mandatory to download data before executing training and execution scripts.
@@ -94,7 +94,7 @@ Current version of code implements a cross validation:
 
 Deux training scenarios are possible:
 
--⁠ `robot_only`: to train MLP using only proprioceptive data of the robot (vector of size 16), launched by the following command line:
+- ⁠`robot_only`: to train MLP using only proprioceptive data of the robot (vector of size 16), launched by the following command line:
 
 > uv run --with "numpy==2.2.5" python train_bc.py --dataset "robot_only" ⁠
 
@@ -105,7 +105,6 @@ Deux training scenarios are possible:
 ### Model use
 
 Both scenarios can be launched through commmand line interface:
-Les deux scénarios évoqués ci-dessus peuvent être lancés via les commandes suivantes pour ⁠ robot_only ⁠ et ` robot_w_obs` respectivement.
 
 > uv run --with "numpy==2.2.5" python eval_bc.py --dataset "robot_only" --episodes 2 ⁠
 > uv run --with "numpy==2.2.5" python eval_bc.py --dataset "robot_only" --episodes 2 ⁠
