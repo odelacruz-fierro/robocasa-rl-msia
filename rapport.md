@@ -393,7 +393,9 @@ La troncature des quantiles hauts (top_quantiles_to_drop_per_net = 2) est le mé
 
 Les vidéos fournies correspondent à une version plus ancienne de notre modèle utilisé en mode curriculum. 
 Malgré des premiers succès, il a été difficile d'entraîner notre robot pour réaliser la tâche de pick en place de façon répétable. En effet, les quelques succès capturés en vidéo correspondent à des évaluations menées juste après qu'un succès ait été détecté pendant l'entraînement. Pour autant, les succès sont rares lorsque l'on lance le script d'évaluation manuellement car les checkpoints disponibles sont limités, et la policy n'est pas encore assez bonne à ce stade.
-Voici des graphiques qui montrent le déroulement de l'entraînement pour notre dernière version: 
+Nos derniers essais avec cette méthode sont encourageant comme on peut le voir sur le graphe. l'entraînement montre une belle stabilité mais il faudrait probablement le maintenant pendant plusieurs millions de steps pour obtenir une politique exploitable.
+
+![Evolution des loss](images/pnp_tqc.png)
 
 > `Problèmes rencontrés`
 
@@ -415,7 +417,7 @@ Enfin, les paramètres d'entropy ont un impact significatif. Nous utilisions un 
 
 > `Conclusion + Points d'amélioration`
 
-Nous ne sommes pas parvenus à stabiliser un modèle réussi à réaliser la tâche de façon fiable, mais les différentes tentatives furent très formatrices. Pour améliorer notre solution, il faudrait essayer d'utiliser des paramètres encore plus conservateurs, mais tenter de lancer un entraînement sur un nombre extrêmement important de steps.
+Nous avons obtenu des premiers succès mais par manque de temps pour les entraînements, il a été difficile d'aller complètement au bout de la démarche. Pour améliorer notre solution, il faudrait essayer de lancer un entraînement sur un nombre extrêmement important de steps, tout en veillant à ce que celui-ci converge correctement.
 
 
 ## 5) Apprentissage par imitation pour une tâche de pick and place
