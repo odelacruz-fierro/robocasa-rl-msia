@@ -1,3 +1,278 @@
+# Projet RoboCasa
+
+Le présent rapport présente les travaux effectués dans le cadre du projet RoboCase du module IA705 - Apprentissage pour la robotique .
+
+## Objectif
+Utiliser le framework [RoboCasa](https://robocasa.ai/) pour accomplir une [tâche atomique](https://robocasa.ai/docs/build/html/tasks/atomic_tasks.html).
+
+## Synthèse du projet
+
+## 1) PressButton
+
+> `Méthode utilisée (type de reward + algorithme)`
+
+La tâche atomique *"Microwave Press Button"* consiste à entraîner un agent à appuyer sur le bouton start d'un micro-ondes. L'entrainement est réalisé avec l'algorithme Truncated Quantile Critics (TQC) combiné à une stratégie de reward shaping pour favoriser le bon alignement et éviter les comportements indésirables comme le reward hacking.
+___
+
+> `Choix de la méthode`
+
+La cible est petite et localisée il faut donc un alignement précis
+le risque de reward haking important car le robot peut rester proche sans toucher le bouton
+Une *** Reward *** comptabilisant seulement le succès ne permettrait d'avoir un bon apprentissage.
+L'objectif du reward shaping est donc de :
+- fournir un signal dense à chaque étape
+- guider progressivement vers la solution
+- contraindre géométriquement le comportement via le cône.
+Le choix du TQC est motivé par :
+- sarobustesse face aux récompense bruitées ou mal calibrées
+- sa capacité à limiiter la surestimatin des Q values
+- sa bonne performance en controle continue
+
+La TQC est une amélioration du SAC basée sur la distribution des Q-value
+___
+
+> `Cadrage théorique`
+
+La formule totale de la reward est définie ainsi :
+$$
+r = r_{reach} + r_{cone} + r_{success}
+$$
+
+Les distances utilisé pour calculer r_{reach} et r_{cone} sont :
+- distance euclidienne : $d_{euc}$
+$
+d_{euc}=||pos_{bouton}-pos{pince}||
+$$
+
+- distance axiale : d_{ax}
+distance projetée sur l'axe d'approche a
+$$
+d_{ax}=v \cdot a
+$$
+Si $d_{ax}>0$, le bouton est devant la pince sion derriere
+
+- distance radiale : $d_{rad}$
+distance latérale par rapport à l'axe d'approche a
+$$
+d_{rad}=||v-d_{ax} \cdot a||
+$$
+On compare $d_{rad}<tan(\theta)d_{ax}$ pour savoir si la pince se trouve bien dans le cône d'approche.
+
+Récompenses :
+- $r_{reach}$ récompense le robot s'il rapproche la pince du bouton. En prenant la fonction exponentielle on obtient un signal dense et augmentant fortement près du bouton. Même si le robot est loin, il reçoit toujours un signal exploitable contrairement, par exemple, à une fonction tangente hyperbolique qui sature rapidement quand la distance augmente.
+
+- $r_{cone}$ récompense le robot s'il est dans le cone d'approche.
+$$
+r_{cone} = 0.3 \cdot (1-r_{angle}) \cdot e^{-3d_{euc}}
+$$
+
+où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)
+
+- $r_{success}$ recompense le fait d'allumer le micro-onde. Pour se faire on récupère le résultat de la methode ```_check_success``` de la classe ```MicrowavePressButton``` dans l'environnement de Robocasa.
+
+
+> `Implementation details`
+Les hyper-paramètres de l'agorithme TQC ont été réglé ainsi dans un premiers tests.
+
+    - learning_rate=2e-4,
+    - buffer_size=800_000,
+    - ent_coef="auto",
+    - target_entropy=-3,
+    - gradient_steps=4,
+    - learning_starts=10_000,
+    - tau=0.005,
+    - gamma=0.985,
+    - top_quantiles_to_drop_per_net=2,
+    - policy_kwargs=dict(n_quantiles=25,n_critics=2),
+           
+Afin de stabiliser l'apprentissage, le choix a été fait de fixer un learning rate de `2e-4`,
+valeur volontairement faible pour limiter les oscillations de la critic loss observées lors des premiers tests.
+
+Le buffer a été fixé à `1 000 000` transitions pour conserver une diversité suffisante de scénarii,
+notamment ceux où le robot était proche du bouton (événements rares)
+Un buffer trop petit surreprésenterait les trajectoires récentes et déstabiliserait l'apprentissage.
+
+Le coefficient d'entropie est appris automatiquement avec une valeur initiale de `0.1`.
+La `target_entropy` en 'auto' se calibre sur l'entropie cible pour poursuivre des explorations modérées ni trop aléatoire (l'agent ne convergerait pas),
+ni trop déterministe (l'agent resterait bloqué dans un optimum local).
+Cette valeur a été fixée manuellement après observation du comportement de l'agent.
+
+`gradient_steps = 4` :
+
+l'agent effectue une mise à jour après 4 steps de chaque environnement parallèle. Un seul gradient step par mise à jour permet d'éviter un overfit progressif de la critic.
+
+`learning_starts = 10_000` :
+
+l'apprentissage est retardé afin de pré-remplir le replay buffer. Cela garantit une diversité minimale des données dès la première mise à jour et évite des gradients
+
+`τ = 0.004` :
+
+correspond au taux de mise à jour douce (*soft update*) entre le réseau principal
+et le réseau cible, utilisé dans les algorithmes actor-critic comme SAC et TQC.
+À chaque step, le réseau cible est mis à jour par interpolation :
+$\theta_{cible} \leftarrow \tau\,\theta + (1-\tau)\,\theta_{cible}$
+Cette transition progressive stabilise les cibles TD et évite la divergence des Q-values.
+
+`gamma = 0.99` :
+
+le facteur de discount est maintenu en deçà de $0.99$ afin de moins favoriser les récompenses futures, cette tâche reposant davantage sur des interactions locales que sur une planification à long terme.
+
+`top_quantiles_to_drop_per_net = 2` :
+
+ paramètre spécifique au TQC, on écarte les 2 quantiles les plus élevés de chaque réseau critic afin de réduire la surestimation des Q-values
+
+`n_quantiles = 25`, `n_critics = 2` :
+
+25 quantiles par réseau offrent une bonne approximation de la distribution des Q-values sans coût computationnel excessif. 2 critics permettent le *clipped double-Q*, mécanisme hérité de TD3 qui réduit l'overestimation en prenant le minimum des deux estimations.
+
+> `Résultats: scores + graphes`
+
+! exemples de courbe d'apprentissage
+("./graphs_press_button.png")
+
+L’agent reste évolue en moyenne à $50 cm$ du bouton start
+Les récompenses intermédiaires ($r_{reach}$ et $r_{cone}$) augmentent et se stabilisent (preuve d’un apprentissage initial efficace). Pics occasionnels de $r_{success}$ : L’agent touche parfois le bouton pendant l’entraînement (succès rares mais existants). Ces résultats ne sont pas pu être reproduit pendant l'évaluation ce qui suppose que la généralisation n'est pas suffisante.
+
+> `Problèmes rencontrés`
+
+1/ Le signal de récompense lié à l’alignement dans le cône n’est pas suffisamment incitatif pour guider l’agent vers une approche parfaite.
+la $r_{cone}$ a un poids trop faible par rapport à $r_{reach}$.
+Le cône de $30°$ peut être trop large ou mal orienté, permettant à l’agent de recevoir $r_{cone}$ sans être parfaitement aligné pour appuyer.
+
+2/ La critic loss ne diverge pas mais l’agent n’atteint pas l’objectif final. Les récompenses intermédiaires dominent le signal d’apprentissage. Le manque de succès en évaluation suggère que la politique apprise ne généralise pas aux scénarios de test
+
+3/ Pendant les évaluations, l’agent exploite les récompenses intermédiaires ($r_{reach}$ et $r_{cone}$) pour maximiser son score sans atteindre le succès ($r_{success}$).
+Dans la vidéo par exemple, il reste à $1 cm$ du bouton et évite de bouger davantage (risque de perdre ces récompenses).
+
+
+> `Conclusion + Points d'amélioration`
+
+Le bilan de cette tache et que même pour une tache "simple" le robot éprouve des difficultés d'apprentissage considérant l'ensemble des scenarii possibles. La généralisation est difficile le  robot exploite les récompene intermédiaires.
+Parfois l'aligneme,nt de l'articulation du poignet avec la pince n'est pas optimale. Une récompense pourrait être ajoutée pour l'inciter à presser le bouton avec la pince. Nous allons poursuivre nos expérimentations sur la tache plus complexe pick and place.
+
+## 3) Pick and Place - (Julien) Titre adapté?
+
+> `Méthode utilisé (type de reward + algo)`
+
+Pour cette tâche de "pick and place", l'objectif a été d'utiliser une fonction de récompense unique pour toute la tâche, la plus dense possible avec un shaping sur la progression. Le robot est entrainé sur cette tâche avec un algorithme Soft-Actor Critic (SAC).
+
+> `Pour quoi cette méthode/stratégie?`
+
+L'objectif de cette tâche est de généraliser sur un apprentissage plus complexe les travaux initiés dans la tâche précédente. Cette fois-ci, le robot doit apprendre plusieurs gestes concurrents, s'approcher de l'objet à la saisir, le saisir correctement, le soulever et l'approcher de la cible avant de le lâcher. Dans la situation précédente, on ne distinguait que l'approche et l'appui sur le bouton. La fonction de récompense est conçue pour rendre chaque action "dense" pour que l'algorithme d'apprentissage puisse dégager un axe de progression, encouragé par le shaping de la fonction de récompense. L'intuition est qu'il arrivera à faire émerger la bonne direction pour chaque action. C'est ce point que l'on cherche à vérifier dans cette expérimentation.
+
+> `Formules ... reward?`
+
+La récompense complète est celle-ci :
+
+$$
+reward = r_{reach} + 3*\Delta d_r + 2*r_{grasp} + 3*r_{grasp}*r_{place} + 4*r_{grasp}*\Delta d_z + 5*r_{lift}*\Delta d_p + 10*success
+$$
+
+On peut distinguer les termes $r_x$, qui correspondent à une récompense dense fonction de la distance et les termes $\Delta d$ qui correspondent à une récompense valorisant la progression à chaque step, dans un objectif de reward shaping.
+____
+
+On définit d'abord les distances :
+
+$d_r = || p_{pince} - p_{objet}||$
+
+$d_p = || p^{xy}_{objet} - p^{xy}_{cible}||$
+
+$d_z = z_{obj} - z_{init}$
+
+La distance entre l'objet et la cible ignore la composante verticale pour s'affranchir des dimensions des objets. La composante verticale est gérée à part entière dans la distance $d_z$.
+
+A partir des ces distances, on peut définir une fonction de récompense dense. Le choix s'est porté sur la fonction exponentielle qui présente les propriétés nécessaires à une récompense dense, à savoir bornée entre 0 et 1 (pour x négatif) et monotone. Elle est d'autre part lisse, avec une dérivée également monotone, qui permet d'encourager la récompense proche du but, tout en évitant une trop grande saturation pour des distances lointaines.
+____
+Les formules sont les suivantes :
+
+$r_{reach} = e^{-2.5*d_r}$
+
+$r_{place} = e^{-2.5*d_p}$
+
+$r_{lift} = \frac{d_z}{0.3}$ (bornée sur [0,1])
+
+$r_{grasp} = e^{-10*d_r} * e^{-1.5*\Delta v}$
+
+La récompense pour l'action lift n'est pas conditionnée par une exponentielle car il n'y a pas de cible explicite. L'objectif ici est de rendre dense la prise de hauteur.
+
+La récompense pour l'action grasp, la saisie de l'objet, est rendue dense en faisant l'hypothèse que si le robot tient l'objet dans sa pince, alors celui-ci se déplace à la même vitesse, l'écart étant mesuré par le terme $\Delta v$, et une distance identique.
+
+Le terme de succès est le seul terme binaire, qui se déclenche à la réussite de la mission.
+____
+
+La fonction de récompense se décompose ainsi en plusieurs termes :
+
+
+*   **Approche de l'objet par le robot :** $r_{reach} + \Delta d_r$, encourageant l'approche de l'objet à saisir avec un terme de shaping valorisant la progression de la bonne direction.
+*   **Saisie de l'objet :** $r_{grasp}$, pour rendre dense une action initialement binaire
+*   **Mouvement de l'objet :** $r_{grasp} * r_{place}$, permettant de "forcer" un mouvement de l'objet vers la cible. Ce terme est assez permissif, car il est possible de tricher en faisant rouler l'objet sans le saisir explicitement. Il évite cependant au robot de rester immobile car la vitesse de l'objet est initialement nulle, ce qui tend à maximiser $r_{grasp}$.
+*   **Levée de l'objet :**  $r_{grasp} * \Delta d_r$, un terme de shaping récompensant la progression de l'objet. Celui-ci est conditionné par la récompense de saisie pour éviter d'une part que le robot ne jette l'objet, d'autre part pour atténuer la pénalisation lors d'une chûte de l'objet.
+*   **Approche de la cible par le robot :** $r_{lift} * \Delta d_p$, un terme de shaping récompensant la progression vers la cible du robot. Cette approche doit se faire avec l'objet saisi, ce qui est représenté avec le conditionnement par la récompense de levage.
+*  **Succès :** Le succès est ici un indicateur binaire en cas de réussite de la tâche.
+
+Chaque terme est pondéré par un coefficient croissant, permettant de donner plus d'importance aux tâches finales, jugées plus difficiles, et leur permettre d'émerger face à des tâches précédentes bien établies, qui apportent déjà une récompense importante.
+
+> `Implementation details`
+
+Pour réaliser l'entrainement, un algorithme SAC, importé depuis la librairie "Stable Baseline3", est utilisé avec les paramètres suivants :
+*   learning_rate : 1e-4
+*   buffer_size : 1 000 000
+*   batch_size : 512
+*   ent_coef : 'auto'
+*   target_entropy : 'auto'
+*   train_freq : 1 step
+*   gradient_steps : 1 (n_env si plusieurs environnements parallèles)
+*   learning_starts : 10 000
+*   tau : 0.005
+*   gamma : 0.95
+*   training_steps : 2 000 000
+
+Le choix de l'algorithme SAC a été fait compte tenu de la nature continue du problème à résoudre et de la récompense construite. L'algorithme SAC est efficace pour l'exploration grâce au contrôle de l'entropie qui permet de ne pas juste maximiser la récompense mais de garder une part de stochasticité dans le choix des actions. Grâce à ce mécanisme, l'algorithme SAC apparait plus efficace qu'un simple algorithme de "gradient policy" comme PPO et plus stable que d'autres algorithmes de la même famille comme DDPG.
+
+Pour le choix des paramètres, la configuration se rapproche de ce qui est fait pour les applications de robotique, privilégiant un apprentissage lent pour limiter l'instabilité, des tailles de buffer et de batch importantes pour capturer la variété des actions et stabiliser l'apprentissage.
+
+Le choix du paramètre gamma a été réalisé après quelques expérimentations sur l'évolution de la loss. Celui-ci a été baissé pour permettre de maitriser l'instabilité. En réduisant l'importance des récompenses les plus anciennes de l'épisode, on se focalise également sur les actions qui paraissent les plus significatives, ce qui peut entrainer une instabilité plus forte sur la récompense de l'épisode.
+
+Le dernier entrainement a été poussé jusqu'à 2 millions d'étapes afin d'avoir une vision large de ce qu'il se passe, quitte à stagner dans la progression avant l'atteinte de cette limite.
+
+> `Résultats: scores + graphes`
+
+L'entrainement est insuffisant pour la réussite complète de la tâche. Sur les vidéos d'évaluation, on peut constater que le robot est capable de saisir la pomme et de la déplacer en partie vers la cible, le bol, dans le meilleur des cas. Il est cependant encore fragile sur les scénarios les plus adverses où il peut être bloqué par un obstacle ou perturbé par une disposition différente.
+
+Sur le jeu d'évaluation des 5 scénarios fournis, la récompense fluctue entre 382 et 2212 pour une valeur moyenne de 1670. Dans le meilleur cas, le robot arrive à saisir la pomme et l'amener vers le bol, sans la soulever assez pour éviter la collision.
+
+![Evolution de la récompense](images/reward.png)
+
+Dans un premier temps, on mesure l'évolution de la récompense. On constate une première phase légèrement décroissante, correspondant à la période de stabilisation de l'algorithme qui passe progressivement d'une epxloration aléatoire vers une exploitation des premiers signaux de progression. La phase suivante est une progression rapide vers un plateau qui est ensuite relativement constant jusqu'à la fin de l'entrainement. Au sein de ce plateau, la valeur de la récompense peut être très variable, avec parfois des échecs importants et quelques réussites.
+
+![Détail des composants](images/reward_c.png)
+
+En analysant le détail des différentes composantes, on remarque que l'évolution rapide correspond à l'apprentissage de la première tâche, l'approche de l'objet, ainsi que sa saisie (placer les pinces autour de l'objet). La suite est beaucoup plus lente, la capacité à lever l'objet apparait progressivement et tardivement, tandis que l'approche vers la cible n'évolue pas.
+
+![Succès du lift](images/lift_success.png)
+
+Pour mieux visualiser la réussite de la saisie et de la levée de l'objet, ce graphique présente la position verticale de l'objet, ainsi qu'un indicateur de succès. Celui-ci mesure la portion du scénario où l'objet est soulevé de 2cm par rapport à sa position initiale. On constate ainsi que l'objet tombe régulièrement, même en fin d'entrainement. Les premiers succès arrivement rapidement et se densifient progressivement sans que cela ne soit forcément systématique.
+
+![Evolution des loss](images/loss.png)
+
+La stabilité de l'entrainement est contrôlée par la mesure des loss, ici l'actor loss, en valeur absolue, et la critic loss. Les deux courbes suivent la même tendance, importance au départ le temps d'organiser l'espace (correspondant à la phase de décroissance de la récompense et le début de la progression). Après avoir atteint un seuil minimal, la loss remonte progressivement mais sans diverger. On peut en déduire que l'apprentissage présente une forme d'instabilité de par sa complexité mais que celle-ci reste contenue. La valeur de la critic loss peut sembler importante, autour de 5 pendant la majorité de l'entrainement. Les valeurs usuelles de stabilité sont plutôt en-dessous de 1.
+
+![Evolution de l'entropie](images/entropy.png)
+
+Enfin, on peut visualiser la stratégie d'exploration contrôlée par l'algorithme. On retrouve la même tendance que celle de la loss et de la récompense, avec un démarrage très exploratoire et une décroissance rapide jusqu'à atteindre un point de consolidation permettant l'exploitation de la politique courante. L'entropie remonte alors progressivement tout en restant contrôlée autour de 0.01, permettant de conserver un équilibre entre l'utilisation de la politique actuelle et son ajustement par le recours à une petite part d'epxloitation.
+
+> `Problèmes rencontrés`
+
+La récompense utilisée présente un défaut majeur dans l'articulation des différentes tâches. Si la première tâche est simple à mettre en place et l'unique solution pour démarrer, le robot rencontre un dilemme lorsqu'il doit bouger l'objet. En essayant de le saisir, il s'expose à faire une mauvaise action et être pénalisé, par exemple en le faisant tomber ou en l'éloignant de la cible. Il est ainsi tenté de valoriser les actions qui promeuvent une forme d'immobilisme, qui sont souvent les mieux récompensées, et de limiter sa recherche vers une politique encore plus rémunératrice mais complexe à stabiliser. L'entrainement en réussissant à équilibrer et stabiliser le compromis exploitation/exploration permet une émergence lente mais partielle de la saisie de l'objet, tandis que son déplacement vers la cible reste encore peu atteint. Le franchissement de cet optimum local pour passer d'une logique reach/grasp vers une logique lift/place apparait complexe.
+
+Les premiers entrainements ont montré beaucoup d'instabilité. Le robot arrivait régulièrement à remplir la première tâche et à s'approcher à peu près correctement de la pomme. Cependant, à partir de cette étape, la problématique précédente tendait à faire diverger l'apprentissage qui n'arrivait pas à aller plus loin que cette étape. Le réglage des paramètres de l'algorithme, détaillés plus haut, a permis de conserver une certaine forme de stabilité pour permettre un entrainement long sans recontrer d'effondrement ou rester bloquer dans un optimum local.
+
+> `Conclusion + Points d'amélioration`
+
+Le choix d'une récompense dense unique pour combiner toutes les sous-tâches dans un seul apprentissage parait trop optimiste. Si l'entrainement donne des résultats intéressants sur certains essais, il est encore trop limité pour atteindre le succès de la tâche et passer à une étape d'industrialisation.
+
+La problématique de transition entre les différentes tâches suggère l'utilisation d'une approche de type curriculum learning, qui permettrait de bien distinguer chaque sous-tâche lors de l'apprentissage et d'éviter leur mise en concurrence pour améliorer la politique. Avec des seuils adaptés sur chaque terme de la récompense, il serait possible de détecter lorsqu'une sous-tâche semble maitrisée pour permettre au robot d'apprendre sur la suivante sans risquer de perdre ce qui a été acquis.
+
 ## 4) Pick and Place TQC 
 
 Pour cette tâche, nous avons choisi de modifier la condition de succès de PickPlaceCounterToCabinet qui consistait à l'origine à déplacer une pomme depuis le comptoir de la cuisine vers une étagère. Il nous a en effet semblé peu approprié de placer un fruit directement dans un meuble. Nous nous sommes donc donné pour but de déposer la pomme dans le saladier. Pour cela, nous avons défini une méthode _apple_in_bowl qui détecte que la pomme est bien positionnée dans le saladier. 
@@ -310,10 +585,7 @@ Plusieurs entraînements ont été menés afin d'identifier le modèle qui perme
 
 - Il est important de noter que le modèle utilisé dans le scénario 4, même si moins pertinent que le scénario 3, c'est le seul qui met en application la cross-validation. L'image ci-dessous montre l'évolution de la fonction de perte lors de l'entraînement.
 
-```
-PLACE_HOLDER_IMAGE
-loss_plot_robot_w_obs_w_cv.png
-```
+![Evolution de la loss](images/loss_plot_robot_w_obs_w_cv.jpeg)
 
 - Malgré les inconvenients évoqués ci-dessus, le behavioral cloning nous a permis d'atteindre l'objectif recherché.
 
