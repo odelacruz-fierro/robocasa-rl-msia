@@ -80,7 +80,7 @@ Training script is in the folder rl_scripts and allows to train models for three
 
 The dataset used contains examples done by a human operator for an atomic task of type "PickPlaceCounterToCabinet". The dataset can be downloaded with the following command :
 
-⁠> python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
+⁠  > python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
 
 For more information on the dataset [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html).
 It is mandatory to download data before executing training and execution scripts.
