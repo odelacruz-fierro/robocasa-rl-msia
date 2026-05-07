@@ -68,11 +68,16 @@ Récompenses :
 - $r_{reach}$ récompense le robot s'il rapproche la pince du bouton. En prenant la fonction exponentielle on obtient un signal dense et augmentant fortement près du bouton. Même si le robot est loin, il reçoit toujours un signal exploitable contrairement, par exemple, à une fonction tangente hyperbolique qui sature rapidement quand la distance augmente.
 
 - $r_{cone}$ récompense le robot s'il est dans le cone d'approche.
+
 $$
 r_{cone} = 0.3 \cdot (1-r_{angle}) \cdot e^{-3d_{euc}}
 $$
 
-où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)$
+où 
+
+$$
+r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)}
+$$
 
 - $r_{success}$ recompense le fait d'allumer le micro-onde. Pour se faire on récupère le résultat de la methode ```_check_success``` de la classe ```MicrowavePressButton``` dans l'environnement de Robocasa.
 
