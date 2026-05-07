@@ -128,7 +128,7 @@ le facteur de discount est maintenu en deçà de $0.99$ afin de moins favoriser 
 
 ### 1.2 Résultats
 
-![exemples de courbe d'apprentissage]("images/Graphs_press_button.png")
+![exemples de courbe d'apprentissage](images/Graphs_press_button.png)
 
 L’agent reste évolue en moyenne à $50 cm$ du bouton start
 Les récompenses intermédiaires ($r_{reach}$ et $r_{cone}$) augmentent et se stabilisent (preuve d’un apprentissage initial efficace). Pics occasionnels de $r_{success}$ : L’agent touche parfois le bouton pendant l’entraînement (succès rares mais existants). Ces résultats n'ont pas pu être reproduit pendant l'évaluation ce qui suppose que la généralisation n'est pas suffisante.
