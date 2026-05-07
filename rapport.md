@@ -161,7 +161,7 @@ Dans la vidéo par exemple, il reste à $1 cm$ du bouton et évite de bouger dav
 Le bilan de cette tache et que même pour une tache "simple" le robot éprouve des difficultés d'apprentissage considérant l'ensemble des scenarii possibles. La généralisation est difficile le  robot exploite les récompene intermédiaires.
 Parfois l'aligneme,nt de l'articulation du poignet avec la pince n'est pas optimale. Une récompense pourrait être ajoutée pour l'inciter à presser le bouton avec la pince. Nous allons poursuivre nos expérimentations sur la tache plus complexe pick and place.
 
-## 3) Pick and Place - (Julien) Titre adapté?
+## 2) Pick and Place
 
 > `Méthode utilisé (type de reward + algo)`
 
@@ -284,7 +284,7 @@ Le choix d'une récompense dense unique pour combiner toutes les sous-tâches da
 
 La problématique de transition entre les différentes tâches suggère l'utilisation d'une approche de type curriculum learning, qui permettrait de bien distinguer chaque sous-tâche lors de l'apprentissage et d'éviter leur mise en concurrence pour améliorer la politique. Avec des seuils adaptés sur chaque terme de la récompense, il serait possible de détecter lorsqu'une sous-tâche semble maitrisée pour permettre au robot d'apprendre sur la suivante sans risquer de perdre ce qui a été acquis.
 
-## 4) Pick and Place TQC 
+## 3) Pick and Place TQC 
 
 Pour cette tâche, nous avons choisi de modifier la condition de succès de PickPlaceCounterToCabinet qui consistait à l'origine à déplacer une pomme depuis le comptoir de la cuisine vers une étagère. Il nous a en effet semblé peu approprié de placer un fruit directement dans un meuble. Nous nous sommes donc donné pour but de déposer la pomme dans le saladier. Pour cela, nous avons défini une méthode _apple_in_bowl qui détecte que la pomme est bien positionnée dans le saladier. 
 
@@ -425,13 +425,13 @@ Enfin, les paramètres d'entropy ont un impact significatif. Nous utilisions un 
 Nous avons obtenu des premiers succès mais par manque de temps pour les entraînements, il a été difficile d'aller complètement au bout de la démarche. Pour améliorer notre solution, il faudrait essayer de lancer un entraînement sur un nombre extrêmement important de steps, tout en veillant à ce que celui-ci converge correctement.
 
 
-## 5) Apprentissage par imitation pour une tâche de pick and place
+## 4) Apprentissage par imitation pour une tâche de pick and place
 
 L'apprentissage par renforcement est un outil qui permet au robot de découvrir des stratégies qu'un humain n'aurait pas forcément implémenté. Cependant, comme nous avons pu le constater dans les sections précédantes, mettre en place un apprentissage avec reward shaping reste un approche très manuelle et qui demande énormément de ressources en termes de puissance de calcul et de temps. De plus, cette méhode peut mener à des comportements absurdes.
 
 Suite à ce constat nous avons exploré **l'apprentissage par imitation** pour résoudre la tâche de "Pick and Place" : au lieu de laisser le robot deviner, on lui montre quoi faire.
 
-### **5.1 Behavioral Cloning**
+### **4.1 Behavioral Cloning**
 
  Les étapes de cette méthode sont les suivantes:
 
@@ -440,7 +440,7 @@ Suite à ce constat nous avons exploré **l'apprentissage par imitation** pour r
 
  C'est cette approche que nous avons implémenté afin d'explorer ses apports lors de la réalisation d'une tâche atomique de type "Pick and Place".
 
-### **5.2 RoBoCASA Dataset**
+### **4.2 RoBoCASA Dataset**
 
 Ce dataset, issu du projet RoboCasa, représente un ensemble massif de données de démonstration destiné à l'entraînement de robots dans des environnements domestiques (cuisines).
 
@@ -453,7 +453,7 @@ Le dataset utilisé peut être téléchargé avec la comande suivante :
 Pour plus d'information sur le dataset : [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html)
 
 
-### **5.3 Architecture MLP**
+### **4.3 Architecture MLP**
 
 Nous avons implémenté deux architectures ayant pour objectif de nous servir de baselines pour l'objectif recherché : 
 
@@ -549,7 +549,7 @@ class SimpleBC2(nn.Module):
 ```
 
 
-### **5.4 Résultats**
+### **4.4 Résultats**
 
 #### **Entraînement du MLP**
 
