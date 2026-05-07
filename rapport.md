@@ -65,7 +65,7 @@ Récompenses :
 - $r_{cone}$ récompense le robot s'il est dans le cone d'approche.
 $r_{cone} = 0.3 \cdot (1-r_{angle}) \cdot e^{-3d_{euc}}$
 
-où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)$
+où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)}$
 
 - $r_{success}$ recompense le fait d'allumer le micro-onde. Pour se faire on récupère le résultat de la methode ```_check_success``` de la classe ```MicrowavePressButton``` dans l'environnement de Robocasa.
 
@@ -144,7 +144,9 @@ Le cône de $30°$ peut être trop large ou mal orienté, permettant à l’agen
 3. Pendant les évaluations, l’agent exploite les récompenses intermédiaires ($r_{reach}$ et $r_{cone}$) pour maximiser son score sans atteindre le succès ($r_{success}$).
 Dans la vidéo par exemple, il reste à $1 cm$ du bouton et évite de bouger davantage (risque de perdre ces récompenses).
 
-![Example d'un scénario d'évaluation]("videos/PressButton.mp4")
+<video width="512" height="512" controls>
+  <source src="videos/PressButton.mp4" type="video/mp4">
+</video>
 
 ### 1.3 Conclusion et perspectives
 
@@ -241,7 +243,9 @@ Le dernier entrainement a été poussé jusqu'à 2 millions d'étapes afin d'avo
 
 L'entrainement est insuffisant pour la réussite complète de la tâche. Sur les vidéos d'évaluation, on peut constater que le robot est capable de saisir la pomme et de la déplacer en partie vers la cible, le bol, dans le meilleur des cas. Il est cependant encore fragile sur les scénarios les plus adverses où il peut être bloqué par un obstacle ou perturbé par une disposition différente.
 
-![Example d'un scénario d'évaluation]("videos/PnPBowl_RS.mp4")
+<video width="512" height="512" controls>
+  <source src="videos/PnPBowl_RS.mp4" type="video/mp4">
+</video>
 
 Sur le jeu d'évaluation des 5 scénarios fournis, la récompense fluctue entre 382 et 2212 pour une valeur moyenne de 1670. Dans le meilleur cas, le robot arrive à saisir la pomme et l'amener vers le bol, sans la soulever assez pour éviter la collision.
 
