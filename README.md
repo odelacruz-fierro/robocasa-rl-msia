@@ -12,7 +12,7 @@ RoboCasa provides:
 - Diverse indoor scenes (kitchens, appliances, objects)
 - Rich object interactions
 - Long-horizon manipulation tasks
-- Benchmark datasets and trajectories :contentReference[oaicite:1]{index=1}
+- Benchmark datasets and trajectories
 
 ---
 
@@ -21,7 +21,7 @@ RoboCasa provides:
 The goal is to:
 
 > Train the **Panda Omron robot** to solve an **atomic task** in RoboCasa  
-> (excluding navigation). :contentReference[oaicite:2]{index=2}
+> (excluding navigation).
 
 ---
 
@@ -30,7 +30,7 @@ The goal is to:
 ### Atomic Tasks (selected)
 
 - Pick & place
-- Press button :contentReference[oaicite:3]{index=3}
+- Press button
 
 ### Composite Tasks (not implemented)
 Combination of multiple atomic tasks into longer sequences.
