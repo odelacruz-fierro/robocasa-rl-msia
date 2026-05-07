@@ -1,170 +1,88 @@
-"""
-Custom PnPCounterToCab environment with modified reward function.
-
-This class inherits from the original RoboCasa PnPCounterToCab environment
-and allows you to customize the reward function without modifying the
-original robocasa or skrl packages.
-
-Usage:
-    from env import MyPnPCounterToBowl
-    
-    env = MyPnPCounterToBowl(
-        robots="PandaOmron",
-        has_renderer=False,
-        has_offscreen_renderer=True,
-        use_camera_obs=True,
-        camera_names=["robot0_agentview_center"],
-        camera_heights=128,
-        camera_widths=128,
-        control_freq=20,
-        reward_shaping=True,
-    )
-"""
-
-import sys
+import math
 import os
-import robocasa
-# Add robocasa to path if not already there
-robocasa_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'robocasa')
-if robocasa_path not in sys.path:
-    sys.path.insert(0, robocasa_path)
+from typing import Any, Optional
 
-from robocasa.environments.kitchen.atomic.kitchen_pick_place import PickPlaceCounterToCabinet
-import robocasa.utils.object_utils as OU
 import numpy as np
+import robocasa
+from robocasa.environments.kitchen.atomic.kitchen_pick_place import PickPlaceCounterToCabinet
+
+# v23 hardcoded hyperparameters
+_REACH_MULT    = 2.0
+_GRASP_MULT    = 4.0
+_PLACE_MULT    = 15.0
+_IN_BOWL_MULT  = 20.0
+_SUCCESS_BONUS = 100.0
+_DECAY_START   = 250
+
+_BOWL_VEL_PENALTY     = 0.1
+_BOWL_CONTACT_PENALTY = 0.3
+_BOWL_FALL_PENALTY    = 0.5
+_SMOOTH_COEFF         = 0.05
+_JERK_COEFF           = 0.02
 
 
 class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
-    """
-    PnPCounterToCab environment with modified reward function.
-    
-    This class inherits from the original PickPlaceCounterToCabinet and overrides
-    the reward() method to implement a custom reward function.
-    
-    """
-    
-    def __init__(self, *args, **kwargs):
-        """
-        Initialize the custom environment.
-        All arguments are passed to the parent PickPlaceCounterToCabinet class.
-        
-        This environment fixes the kitchen layout to a single configuration
-        while allowing object positions to vary.
-        """
-        # Fix the kitchen layout to layout 0, style 0 (you can change these values)
-        # This prevents the kitchen configuration from changing between episodes
-        if 'layout_ids' not in kwargs:
-            kwargs['layout_ids'] = [1]  # Use layout 1
-        if 'style_ids' not in kwargs:
-            kwargs['style_ids'] = [1]   # Use style 1
-            
-        # Capture the seed if provided
-        self.custom_seed = kwargs.get('seed', 0)
-        self.initial_obj_z = None
-        self.prev_dist_r = None
-        self.prev_dist_p = None 
-        self.prev_dist_z = None         
-        self.prev_gripper_pos = None
-        self.prev_obj_pos = None
-        self.obj_init_z = 0.0
+    """PnPCounterToBowl — reward function v8, hyperparams v23 (hardcoded)."""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("layout_ids", [1])
+        kwargs.setdefault("style_ids", [1])
+        self.custom_seed: int = kwargs.get("seed", 0) or 0
+        self.initial_obj_z: Optional[float] = None
         super().__init__(*args, **kwargs)
-        
-    
-    def _get_obj_cfgs(self):
-        """
-        Override to set specific objects:
-        - Sample object (obj): always apple_1
-        - Distractor objects: always bowl_1
-        """
-        
-        cfgs = []
-        
-        # Get the base path for robocasa objects
-        base_path = os.path.join(robocasa.models.assets_root, "objects", "objaverse")
-        # print("base_path", base_path)
-        # Sample object: always apple_1 (using full path to model.xml)
-        apple_1_path = os.path.join(base_path, "apple", "apple_1", "model.xml")
-        # print("apple_1_path", apple_1_path)
-        cfgs.append(
+
+    # ------------------------------------------------------------------
+    # Object placement
+    # ------------------------------------------------------------------
+
+    def _get_obj_cfgs(self) -> list[dict]:
+        base = os.path.join(robocasa.models.assets_root, "objects", "objaverse")
+        return [
             dict(
                 name="obj",
-                obj_groups=apple_1_path,  # Force apple_1 as the sample object
+                obj_groups=os.path.join(base, "apple", "apple_1", "model.xml"),
                 graspable=True,
                 placement=dict(
                     fixture=self.counter,
-                    sample_region_kwargs=dict(
-                        ref=self.cab,
-                    ),
+                    sample_region_kwargs=dict(ref=self.cab),
                     size=(0.60, 0.30),
-                    pos=(0.0, -1.0),
-                    offset=(0.0, 0.10),
+                    pos=(0.0, -0.5),
+                    offset=(0.0, 0.05),
                 ),
-            )
-        )
-
-        # Distractor on counter: always bowl_1 (using full path to model.xml)
-        bowl_1_path = os.path.join(base_path, "bowl", "bowl_1", "model.xml")
-        cfgs.append(
+            ),
             dict(
                 name="distr_counter",
-                obj_groups=bowl_1_path,  # Force bowl_1 as distractor
+                obj_groups=os.path.join(base, "bowl", "bowl_1", "model.xml"),
                 placement=dict(
                     fixture=self.counter,
-                    sample_region_kwargs=dict(
-                        ref=self.cab,
-                    ),
+                    sample_region_kwargs=dict(ref=self.cab),
                     size=(1.0, 0.30),
                     pos=(0.0, 1.0),
                     offset=(0.0, -0.05),
                 ),
-            )
-        )
+            ),
+        ]
 
-        return cfgs
-        
-    def _get_placement_initializer(self, cfg_list, z_offset=0.01):
-        """
-        Override to enforce deterministic placement for fixtures (appliances),
-        while allowing random placement for objects.
-        """
+    def _get_placement_initializer(self, cfg_list: list, z_offset: float = 0.01):
         sampler = super()._get_placement_initializer(cfg_list, z_offset)
-        
-        # Check if this sampler is for fixtures (appliances)
-        # Fixture configs usually have type="fixture"
-        is_fixture_placement = False
-        if cfg_list and len(cfg_list) > 0:
-            if cfg_list[0].get("type") == "fixture":
-                is_fixture_placement = True
-        
-        if is_fixture_placement:
-            # Use the environment seed for fixture placement to ensure deterministic behavior
-            # appliances will stay in place throughout the run (assuming constant seed for env)
-            # but will change if you change the training run seed.
-            
-            # Retrieve the seed captured in __init__
-            seed_val = getattr(self, "custom_seed", 0)
-            if seed_val is None:
-                seed_val = 0
-                
-            fixed_rng = np.random.default_rng(seed=seed_val)
-            
-            # Set the RNG for the main sampler
-            sampler.rng = fixed_rng
-            
-            # Set the RNG for all sub-samplers
+        if cfg_list and cfg_list[0].get("type") == "fixture":
+            rng = np.random.default_rng(seed=self.custom_seed)
+            sampler.rng = rng
             if hasattr(sampler, "samplers"):
-                for sub_sampler in sampler.samplers.values():
-                    sub_sampler.rng = fixed_rng
-                    
+                for s in sampler.samplers.values():
+                    s.rng = rng
         return sampler
-    
-    def _apple_contacts_bowl(self) -> bool:
+
+    # ------------------------------------------------------------------
+    # Contact helpers
+    # ------------------------------------------------------------------
+
+    def _apple_in_bowl(self) -> bool:
         apple_id = self.obj_body_id["obj"]
-        bowl_id = self.obj_body_id["distr_counter"]
+        bowl_id  = self.obj_body_id["distr_counter"]
         has_contact = False
         for i in range(self.sim.data.ncon):
-            c = self.sim.data.contact[i]
+            c  = self.sim.data.contact[i]
             b1 = self.sim.model.geom_bodyid[c.geom1]
             b2 = self.sim.model.geom_bodyid[c.geom2]
             if (b1 == apple_id and b2 == bowl_id) or (b1 == bowl_id and b2 == apple_id):
@@ -173,152 +91,173 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
         if not has_contact:
             return False
         apple_pos = self.sim.data.body_xpos[apple_id]
-        bowl_pos = self.sim.data.body_xpos[bowl_id]
-        return float(np.linalg.norm(apple_pos[:2] - bowl_pos[:2])) < 0.05
-    
-    def compute_diagnostics(self):
-        """
-        Single source of truth for:
-        - reward components
-        - logging
-        - debugging
-        """
+        bowl_pos  = self.sim.data.body_xpos[bowl_id]
+        return float(np.linalg.norm(apple_pos[:2] - bowl_pos[:2])) < 0.04
+
+    def _robot_contacts_bowl(self) -> bool:
+        bowl_id  = self.obj_body_id["distr_counter"]
+        apple_id = self.obj_body_id["obj"]
+        for i in range(self.sim.data.ncon):
+            c     = self.sim.data.contact[i]
+            b1    = self.sim.model.geom_bodyid[c.geom1]
+            b2    = self.sim.model.geom_bodyid[c.geom2]
+            if b1 == bowl_id or b2 == bowl_id:
+                other = b2 if b1 == bowl_id else b1
+                if other == apple_id:
+                    continue
+                if "robot" in self.sim.model.body_id2name(other).lower():
+                    return True
+        return False
+
+    def _robot_contacts_apple(self) -> bool:
+        apple_id = self.obj_body_id["obj"]
+        for i in range(self.sim.data.ncon):
+            c     = self.sim.data.contact[i]
+            b1    = self.sim.model.geom_bodyid[c.geom1]
+            b2    = self.sim.model.geom_bodyid[c.geom2]
+            if b1 == apple_id or b2 == apple_id:
+                other = b2 if b1 == apple_id else b1
+                if "robot" in self.sim.model.body_id2name(other).lower():
+                    return True
+        return False
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def reset(self, **kwargs):
+        self.initial_obj_z: Optional[float]       = None
+        self._bowl_initial_z: Optional[float]     = None
+        self._prev_action: Optional[np.ndarray]   = None
+        self._was_grasped: bool                   = False
+        self._was_lifted: bool                    = False
+        self._was_in_bowl: bool                   = False
+        self._gave_success_bonus: bool            = False
+        self._steps_released_in_bowl: int         = 0
+        self._steps_out_of_bowl: int              = 0
+        self._rstep: int                          = 0
+        self._last_reward_info: dict[str, float]  = {}
+        return super().reset(**kwargs)
+
+    def step(self, action):
+        obs, reward, done, info = super().step(action)
+        info.update(self._last_reward_info)
+        if self._gave_success_bonus:
+            done = True
+        return obs, reward, done, info
+
+    # ------------------------------------------------------------------
+    # Reward — v8 with v23 params
+    # ------------------------------------------------------------------
+
+    def reward(self, action=None) -> float:
+        self._rstep += 1
 
         obj_pos     = self.sim.data.body_xpos[self.obj_body_id["obj"]]
         gripper_pos = self.sim.data.site_xpos[self.robots[0].eef_site_id["right"]]
-        goal_pos    = self.sim.data.body_xpos[self.obj_body_id["distr_counter"]]
+        bowl_pos    = self.sim.data.body_xpos[self.obj_body_id["distr_counter"]]
+        eef_name    = self.sim.model.site_id2name(self.robots[0].eef_site_id["right"])
+        obj_name    = self.sim.model.body_id2name(self.obj_body_id["obj"])
+        hand_vel    = self.sim.data.get_site_xvelp(eef_name)
+        obj_vel     = self.sim.data.get_body_xvelp(obj_name)
 
-        # -------------------
-        # distances
-        # -------------------
-        dist_r = np.linalg.norm(gripper_pos - obj_pos)
-        dist_p = np.linalg.norm(obj_pos[:2] - goal_pos[:2])
-        dist_z = obj_pos[2]
-        delta_z = (obj_pos[2] - self.obj_init_z)/0.30
+        if self.initial_obj_z is None:
+            self.initial_obj_z = float(obj_pos[2])
 
-        reach = np.exp(-2.5 * dist_r)
-        place = np.exp(-2.5 * dist_p)
-        lift = np.clip(delta_z, 0.0, 1.0)
+        z_gain:           float = max(0.0, float(obj_pos[2]) - self.initial_obj_z)
+        dist_gripper_obj: float = float(np.linalg.norm(gripper_pos - obj_pos))
+        dist_xy:          float = float(np.linalg.norm(obj_pos[:2] - bowl_pos[:2]))
+        z_capped:         float = min(z_gain, 0.2)
 
-        if self.prev_dist_r is None:
-            self.prev_dist_r = dist_r
+        arm_contacts_bowl:    bool = self._robot_contacts_bowl()
+        apple_in_bowl:        bool = self._apple_in_bowl()
+        robot_contacts_apple: bool = self._robot_contacts_apple()
 
-        if self.prev_dist_p is None:
-            self.prev_dist_p = dist_p
+        obj_speed: float = float(np.linalg.norm(obj_vel))
+        vel_diff:  float = float(np.linalg.norm(hand_vel - obj_vel))
+        grasp_vel: float = float(np.exp(-10.0 * dist_gripper_obj) * np.exp(-1.5 * vel_diff))
+        moving:    bool  = obj_speed > 0.01 or z_gain > 0.03
+        grasp:     float = grasp_vel * (1.0 if moving else 0.0)
+        grasped:   bool  = grasp > 0.7
 
-        if self.prev_dist_z is None:
-            self.prev_dist_z = dist_z
+        if grasped:
+            self._was_grasped = True
+        if grasped and z_gain > 0.03:
+            self._was_lifted = True
 
-        # -------------------
-        # velocities (grasp signal)
-        # -------------------
-        dt = 1.0 / self.control_freq
+        # cosine decay: full signal for first _DECAY_START steps, then decays to 0
+        if self._rstep < _DECAY_START:
+            decay: float = 1.0
+        else:
+            decay = 0.5 * (1.0 + math.cos(math.pi * (self._rstep - _DECAY_START) / (self.horizon - _DECAY_START)))
 
-        if self.prev_gripper_pos is None:
-            self.prev_gripper_pos = gripper_pos.copy()
-        if self.prev_obj_pos is None:
-            self.prev_obj_pos = obj_pos.copy()
+        r_reach: float = float(np.exp(-2.5 * dist_gripper_obj)) * _REACH_MULT * decay
+        r_grasp: float = _GRASP_MULT * grasp * decay if grasped else 0.0
+        r_place: float = (
+            _PLACE_MULT
+            * float(np.exp(-dist_xy))
+            * float(np.tanh(z_capped * 6.0))
+            * float(np.exp(-max(0.0, z_gain - 0.2) * 5))
+            * decay
+        ) if grasped else 0.0
 
-        hand_vel = (gripper_pos - self.prev_gripper_pos) / dt
-        obj_vel  = (obj_pos - self.prev_obj_pos) / dt
+        # apple released into bowl (robot no longer touching either)
+        in_bowl_released: bool = (
+            apple_in_bowl and self._was_lifted
+            and not robot_contacts_apple and not arm_contacts_bowl
+        )
+        if in_bowl_released:
+            self._steps_released_in_bowl += 1
+            self._steps_out_of_bowl = 0
+        elif self._was_in_bowl:
+            self._steps_out_of_bowl += 1
+            if self._steps_out_of_bowl > 5:
+                self._steps_released_in_bowl = 0
+                self._was_in_bowl = False
+        else:
+            self._steps_released_in_bowl = 0
 
-        vel_diff = np.linalg.norm(hand_vel - obj_vel)
+        if self._steps_released_in_bowl > 0:
+            self._was_in_bowl = True
 
-        grasp = np.exp(-10.0 * dist_r) * np.exp(-1.5 * vel_diff)
+        r_in_bowl: float = _IN_BOWL_MULT * min(self._steps_released_in_bowl, 15)
 
-        # -------------------
-        # success
-        # -------------------
-        lift_success = ((dist_z-self.obj_init_z)>0.02)
-        released = not OU.check_obj_grasped(self, "obj")
-        in_bowl = self._apple_contacts_bowl()
-        success = float(in_bowl and released)
+        r_success: float = 0.0
+        if self._steps_released_in_bowl >= 15 and not self._gave_success_bonus:
+            r_success = _SUCCESS_BONUS
+            self._gave_success_bonus = True
 
-        obj_speed = np.linalg.norm(obj_vel)
+        r_smooth: float = -_SMOOTH_COEFF * decay * float(np.dot(action, action)) if action is not None else 0.0
+        r_jerk: float = 0.0
+        if action is not None and self._prev_action is not None:
+            delta = np.asarray(action) - self._prev_action
+            r_jerk = -_JERK_COEFF * decay * float(np.dot(delta, delta))
+        if action is not None:
+            self._prev_action = np.asarray(action, dtype=np.float32)
 
-        self.prev_gripper_pos = gripper_pos.copy()
-        self.prev_obj_pos = obj_pos.copy()
+        bowl_body_name = self.sim.model.body_id2name(self.obj_body_id["distr_counter"])
+        bowl_vel_vec   = self.sim.data.get_body_xvelp(bowl_body_name)
+        if self._bowl_initial_z is None:
+            self._bowl_initial_z = float(bowl_pos[2])
+        bowl_fell: bool = float(bowl_pos[2]) < self._bowl_initial_z - 0.15
+        r_bowl: float = (
+            -_BOWL_VEL_PENALTY     * decay * min(float(np.linalg.norm(bowl_vel_vec)), 1.0)
+            - _BOWL_CONTACT_PENALTY * decay * float(arm_contacts_bowl)
+            - (_BOWL_FALL_PENALTY if bowl_fell else 0.0)
+        )
 
-        return {
-            # core signals
-            "reach": reach,
-            "grasp": grasp,
-            "lift": lift,
-            "place": place,
+        total: float = r_reach + r_grasp + r_place + r_in_bowl + r_success + r_bowl + r_smooth + r_jerk
 
-            # geometry
-            "dist_r": dist_r,
-            "dist_p": dist_p,
-            "dist_z": dist_z,
-
-            # dynamics
-            "obj_vel": obj_speed,
-
-            # terminal
-            "lift_success": lift_success,
-            "final_success": success
+        self._last_reward_info = {
+            "r_reach":   r_reach,
+            "r_grasp":   r_grasp,
+            "r_place":   r_place,
+            "r_in_bowl": r_in_bowl,
+            "r_success": r_success,
+            "r_bowl":    r_bowl,
+            "r_smooth":  r_smooth,
+            "r_jerk":    r_jerk,
+            "r_total":   total,
         }
 
-    def compute_reward(self, diag):
-
-        reward = (
-            1.0 * diag["reach"] +
-            3.0 * (self.prev_dist_r - diag["dist_r"]) +
-            2.0 * diag["grasp"] +
-            3.0 * diag["grasp"] * diag["place"] +
-            4.0 * diag["grasp"] * (self.prev_dist_z - diag["dist_z"]) +            
-            5.0 * diag["lift"] * (self.prev_dist_p - diag["dist_p"]) +
-            10.0 * diag["final_success"]
-            )
-
-        return reward
-
-    def reset(self):
-        obs = super().reset()
-        self.prev_dist_r = None
-        self.prev_dist_p = None
-        self.prev_dist_z = None        
-        self.prev_gripper_pos = None
-        self.prev_obj_pos = None
-
-        obj_pos = self.sim.data.body_xpos[self.obj_body_id["obj"]]
-        self.obj_init_z = obj_pos[2]
-
-        return obs
- 
-    def step(self, action):
-
-        obs, _, done, info = super().step(action)
-
-        diag = self.compute_diagnostics()
-
-        reward = self.compute_reward(diag)
-
-        # update info WITHOUT duplication
-        info.update(diag)
-
-        # update memory AFTER computation
-        self.prev_dist_r = diag["dist_r"]
-        self.prev_dist_p = diag["dist_p"]
-        self.prev_dist_z = diag["dist_z"]       
-
-        self.prev_gripper_pos = self.sim.data.site_xpos[
-            self.robots[0].eef_site_id["right"]
-        ].copy()
-
-        self.prev_obj_pos = self.sim.data.body_xpos[
-            self.obj_body_id["obj"]
-        ].copy()
-
-        return obs, reward, done, info
-
-# Example of how to register this environment with robosuite if needed
-def register_custom_env():
-    """
-    Register the custom environment with robosuite.
-    This allows you to use robosuite.make("MyPnPCounterToCab", ...)
-    """
-    import robosuite
-    from robosuite.environments.base import register_env
-    
-    register_env(MyPnPCounterToBowl)
+        return total
