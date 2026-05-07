@@ -27,16 +27,12 @@ The goal is to:
 
 ## 🧩 Tasks
 
-### Atomic Tasks
-- Open / close door
-- Open / close lid
-- Pick & place
-- Insert object
-- Press button
-- Turn knob / lever
-- Slide rack :contentReference[oaicite:3]{index=3}
+### Atomic Tasks (selected)
 
-### Composite Tasks
+- Pick & place
+- Press button :contentReference[oaicite:3]{index=3}
+
+### Composite Tasks (not implemented)
 Combination of multiple atomic tasks into longer sequences.
 
 ---
