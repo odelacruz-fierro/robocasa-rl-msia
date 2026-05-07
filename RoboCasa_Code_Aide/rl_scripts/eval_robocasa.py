@@ -10,11 +10,12 @@ import numpy as np
 import imageio
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
-from stable_baselines3 import SAC, TQC
+from stable_baselines3 import SAC
+from sb3_contrib import TQC
 from robosuite.wrappers.gym_wrapper import GymWrapper
 from robosuite.controllers import load_composite_controller_config
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from env import MyPnPCounterToCab
+from env import MyPnPCounterToBowl, MyMicrowavePressButton, PnPBowl, Float32Wrapper, FixedObsWrapper
 
 # Camera names used for multi-view visualisation
 VIZ_CAMERAS = [
@@ -59,7 +60,7 @@ def render_tiled_frame( raw_env, camera_names: list[str] = VIZ_CAMERAS, width: i
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", type=str, default="PnPCounterToCab", help="Task name: PnPCounterToCab or TurnOnMicrowave")
+    parser.add_argument("--task", type=str, default="PnPCounterToBowl", help="Task name: PnPCounterToBowl or TurnOnMicrowave")
     parser.add_argument("--model_path", type=str, required=True, help="Path to trained model zip")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--episodes", type=int, default=5)
@@ -68,8 +69,17 @@ def main():
     args = parser.parse_args()
 
     # Select environment class based on task
-    if args.task == "PnPCounterToCab":
-        env_cls = MyPnPCounterToCab
+    if args.task == "PnPCounterToBowl":
+        env_cls = MyPnPCounterToBowl
+        env_kwargs={} #pas de behavior pour PnP
+    elif args.task == "PnPBowl":
+        env_cls = PnPBowl
+        env_kwargs={} #pas de behavior pour PnP
+    elif args.task == "MicrowavePressButton":
+        env_cls = MyMicrowavePressButton
+        env_kwargs={"behavior":"turn_on"}
+    else:
+        raise ValueError(f"Task {args.task} not supported")
 
     # Environment for evaluation (enable renderer if saving video)
     # Note: For video saving we need offscreen renderer
@@ -94,13 +104,29 @@ def main():
         camera_widths=256,
         seed=args.seed,
         render_camera=VIZ_CAMERAS[0],      # primary render camera
+        **env_kwargs
     )
     
+    env.reset()
+
     # Use same wrapper setup as training
     env = GymWrapper(env, keys=None)
+    env = Float32Wrapper(env)
+
+    sample_obs = env.reset()
+    if isinstance(sample_obs, tuple):
+        sample_obs = sample_obs[0]
+    target_size = np.asarray(sample_obs).size
+
+    env = FixedObsWrapper(env, target_size=target_size)
     
     folder_name = args.model_path.split("/")[1]
-    model = ...
+    if args.task == "PnPCounterToBowl":
+        model = SAC.load(args.model_path, env=env)
+    elif args.task == "PnPBowl":
+        model = TQC.load(args.model_path, env=env)
+    elif args.task == "MicrowavePressButton":
+        model = TQC.load(args.model_path, env=env)
     
     if args.save_video:
         os.makedirs(args.video_path, exist_ok=True)
@@ -133,7 +159,7 @@ def main():
         # But we can check internal logic if needed. 
         # For now, let's assume if return > threshold it might be good, 
         # OR we can manually check environment success
-        is_success = env.env._check_success()
+        is_success = env.env.env.env._check_success()
         if is_success:
             success_count += 1
             
