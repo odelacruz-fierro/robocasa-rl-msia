@@ -79,7 +79,7 @@ Training script is in the folder rl_scripts and allows to train models for three
 Le dataset utilisé corrresponde aux donnés cible fait par des humains pour une tâche atomique de type ⁠ PickPlaceCounterToCabinet ⁠.
 Le dataset utilisé peut être téléchargé avec la comande suivante :
 
-⁠> python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
+⁠> python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
 
 Pour plus d'information sur le dataset : [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html)
 Il est fondamental d'avoir ces données avant de lancer les scripts di-dessous.
@@ -93,7 +93,7 @@ La version actuelle du code implémente une validation croissée:
 
 Deux scénarios d'entraînement sont possibles:
 
--⁠⁠ robot_only ⁠ : permet d'entraîner le MLP en utilisant que les données proprioceptives du robot (on parle ici d'un vecteur de 16 dimensions).
+-⁠ ` robot_only` ⁠: permet d'entraîner le MLP en utilisant que les données proprioceptives du robot (on parle ici d'un vecteur de 16 dimensions).
 La ligne de commande ci-dessous permet de lancer ce scenario
 
 > uv run --with "numpy==2.2.5" python train_bc.py --dataset "robot_only" ⁠
