@@ -7,6 +7,12 @@ Utiliser le framework [RoboCasa](https://robocasa.ai/) pour accomplir une [tâch
 
 ## Synthèse du projet
 
+Ce projet explore différentes approches d'apprentissage pour la robotique appliquées à des tâches atomiques au sein du framework RoboCasa. Les travaux se sont articulés autour de deux axes principaux : l'Apprentissage par Renforcement (RL) et l'Apprentissage par Imitation.
+
+Dans un premier temps, les algorithmes TQC (Truncated Quantile Critics) et SAC (Soft Actor-Critic) ont été implémentés pour les tâches de PressButton et Pick and Place. Ces expérimentations ont mis en évidence la complexité du reward shaping : bien que les fonctions de récompense denses permettent d'initier un apprentissage (approche de l'objet, alignement), elles confrontent l'agent à des optimums locaux (immobilisme, exploitation de récompenses intermédiaires) et à une instabilité (oubli catastrophique) qui freinent la généralisation.
+
+Dans un second temps, une approche par Behavioral Cloning (BC) a été testée pour pallier ces difficultés. En utilisant les jeux de données de démonstration de RoboCasa, l'architecture SimpleBC2 (intégrant l'état proprioceptif et l'état des objets) a permis d'obtenir les résultats les plus probants, réussissant le transfert complet d'une pomme vers un placard. Ce projet démontre ainsi que si le RL offre une grande flexibilité théorique, l'imitation se révèle être un levier plus direct et efficace pour stabiliser des comportements complexes de manipulation d'objets, tout en soulignant les défis persistants liés à la généralisation sur des objets variés.
+
 ## 1) PressButton
 
 > `Méthode utilisée (type de reward + algorithme)`
