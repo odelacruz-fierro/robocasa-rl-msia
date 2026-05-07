@@ -73,8 +73,29 @@ Training script is in the folder rl_scripts and allows to train models for three
   > python train_robocasa.py --task "PnPBowl" --steps 3_000_000 --device "cuda"
 
 ---
+## Robot Evaluation
 
-## Special : Behavioral Cloning
+Similarly to training, an evaluation script is available in the folder rl_scripts
+
+**Arguments**
+- --task, "Task name" ((1) - "MicrowavePressButton", (2) - "PnPCounterToBowl", (3) - "PnPBowl")
+- --model_path, "Path to trained model", mandatory, without zip extension
+- --seed, "Random seed"
+- --episodes,
+- --save_video, "Save video of evaluation"
+- --video_path, "Directory to save videos"
+
+**Examples**
+- (1) Press Button
+  > python eval_robocasa.py --task "MicrowavePressButton" --model_path ../models/model_pressButton --save_video --video_path ../eval_videos
+- (2) Pick & Place (Reward shaping)
+  > python eval_robocasa.py --task "PnPCounterToBowl" --model_path ../models/model_PnPBowl_RS --save_video --video_path ../eval_videos
+- (3) Pick & Place (Curriculum)
+  > python eval_robocasa.py --task "PnPBowl" --model_path ../models/model_PnPBowl_CL --save_video --video_path ../eval_videos
+
+---
+
+## Going further : Behavioral Cloning
 
 ### Dataset installation
 
@@ -83,7 +104,7 @@ The dataset used contains examples done by a human operator for an atomic task o
 ⁠  > python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet ⁠
 
 For more information on the dataset [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html).
-It is mandatory to download data before executing training and execution scripts.
+It is mandatory to download data before executing training and execution scripts located in rl_scripts folder.
 
 ### Training ⁠train_bc.py ⁠
 
