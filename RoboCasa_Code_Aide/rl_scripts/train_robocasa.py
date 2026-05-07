@@ -16,10 +16,37 @@ from robosuite.controllers import load_composite_controller_config
 from robosuite.wrappers.gym_wrapper import GymWrapper
 from sb3_contrib import TQC
 from stable_baselines3 import SAC
-from stable_baselines3.common.callbacks import ProgressBarCallback
+from stable_baselines3.common.callbacks import BaseCallback, ProgressBarCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from stable_baselines3.common.env_util import make_vec_env
+
+
+class CurriculumCallback(BaseCallback):
+    """Ramps grasp_mult and place_mult linearly from start to final values over training."""
+
+    STAGES = [
+        # (frac_start, grasp_mult, lift_mult, place_mult)
+        (0.00, 1.0, 1.0, 3.0),
+        (0.33, 2.0, 1.5, 8.0),
+        (0.66, 4.0, 1.5, 15.0),
+    ]
+
+    def __init__(self, total_steps: int, verbose: int = 0):
+        super().__init__(verbose)
+        self.total_steps = total_steps
+        self._current_stage = -1
+
+    def _on_step(self) -> bool:
+        frac = self.num_timesteps / self.total_steps
+        stage_idx = sum(1 for s in self.STAGES if frac >= s[0]) - 1
+        if stage_idx != self._current_stage:
+            self._current_stage = stage_idx
+            _, g, l, p = self.STAGES[stage_idx]
+            self.training_env.env_method("set_curriculum", g, l, p)
+            if self.verbose:
+                print(f"[Curriculum] step={self.num_timesteps} → grasp={g}, lift={l}, place={p}")
+        return True
 
 
 def make_env(args, rank):

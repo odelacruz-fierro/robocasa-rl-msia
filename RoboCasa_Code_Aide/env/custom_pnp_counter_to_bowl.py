@@ -139,6 +139,17 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
         self._last_reward_info: dict[str, float]  = {}
         return super().reset(**kwargs)
 
+    def set_curriculum(
+        self,
+        grasp_mult: float,
+        lift_mult: float,
+        place_mult: Optional[float] = None,
+    ) -> None:
+        self._curriculum_grasp_mult: float = grasp_mult
+        self._curriculum_lift_mult: float = lift_mult
+        if place_mult is not None:
+            self._curriculum_place_mult: float = place_mult
+
     def step(self, action):
         obs, reward, done, info = super().step(action)
         info.update(self._last_reward_info)
@@ -185,6 +196,9 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
         if grasped and z_gain > 0.03:
             self._was_lifted = True
 
+        grasp_mult: float = getattr(self, "_curriculum_grasp_mult", _GRASP_MULT)
+        place_mult: float = getattr(self, "_curriculum_place_mult", _PLACE_MULT)
+
         # cosine decay: full signal for first _DECAY_START steps, then decays to 0
         if self._rstep < _DECAY_START:
             decay: float = 1.0
@@ -192,9 +206,9 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
             decay = 0.5 * (1.0 + math.cos(math.pi * (self._rstep - _DECAY_START) / (self.horizon - _DECAY_START)))
 
         r_reach: float = float(np.exp(-2.5 * dist_gripper_obj)) * _REACH_MULT * decay
-        r_grasp: float = _GRASP_MULT * grasp * decay if grasped else 0.0
+        r_grasp: float = grasp_mult * grasp * decay if grasped else 0.0
         r_place: float = (
-            _PLACE_MULT
+            place_mult
             * float(np.exp(-dist_xy))
             * float(np.tanh(z_capped * 6.0))
             * float(np.exp(-max(0.0, z_gain - 0.2) * 5))
