@@ -60,7 +60,14 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
             
         # Capture the seed if provided
         self.custom_seed = kwargs.get('seed', 0)
-        
+        self.initial_obj_z = None
+        self.prev_dist_r = None
+        self.prev_dist_p = None 
+        self.prev_dist_z = None         
+        self.prev_gripper_pos = None
+        self.prev_obj_pos = None
+        self.obj_init_z = 0.0
+
         super().__init__(*args, **kwargs)
         
     
@@ -151,12 +158,159 @@ class MyPnPCounterToBowl(PickPlaceCounterToCabinet):
                     sub_sampler.rng = fixed_rng
                     
         return sampler
-        
-    def reward(self, action=None):
-        r = 0
+    
+    def _apple_contacts_bowl(self) -> bool:
+        apple_id = self.obj_body_id["obj"]
+        bowl_id = self.obj_body_id["distr_counter"]
+        has_contact = False
+        for i in range(self.sim.data.ncon):
+            c = self.sim.data.contact[i]
+            b1 = self.sim.model.geom_bodyid[c.geom1]
+            b2 = self.sim.model.geom_bodyid[c.geom2]
+            if (b1 == apple_id and b2 == bowl_id) or (b1 == bowl_id and b2 == apple_id):
+                has_contact = True
+                break
+        if not has_contact:
+            return False
+        apple_pos = self.sim.data.body_xpos[apple_id]
+        bowl_pos = self.sim.data.body_xpos[bowl_id]
+        return float(np.linalg.norm(apple_pos[:2] - bowl_pos[:2])) < 0.05
+    
+    def compute_diagnostics(self):
+        """
+        Single source of truth for:
+        - reward components
+        - logging
+        - debugging
+        """
 
-        return r
+        obj_pos     = self.sim.data.body_xpos[self.obj_body_id["obj"]]
+        gripper_pos = self.sim.data.site_xpos[self.robots[0].eef_site_id["right"]]
+        goal_pos    = self.sim.data.body_xpos[self.obj_body_id["distr_counter"]]
+
+        # -------------------
+        # distances
+        # -------------------
+        dist_r = np.linalg.norm(gripper_pos - obj_pos)
+        dist_p = np.linalg.norm(obj_pos[:2] - goal_pos[:2])
+        dist_z = obj_pos[2]
+        delta_z = (obj_pos[2] - self.obj_init_z)/0.30
+
+        reach = np.exp(-2.5 * dist_r)
+        place = np.exp(-2.5 * dist_p)
+        lift = np.clip(delta_z, 0.0, 1.0)
+
+        if self.prev_dist_r is None:
+            self.prev_dist_r = dist_r
+
+        if self.prev_dist_p is None:
+            self.prev_dist_p = dist_p
+
+        if self.prev_dist_z is None:
+            self.prev_dist_z = dist_z
+
+        # -------------------
+        # velocities (grasp signal)
+        # -------------------
+        dt = 1.0 / self.control_freq
+
+        if self.prev_gripper_pos is None:
+            self.prev_gripper_pos = gripper_pos.copy()
+        if self.prev_obj_pos is None:
+            self.prev_obj_pos = obj_pos.copy()
+
+        hand_vel = (gripper_pos - self.prev_gripper_pos) / dt
+        obj_vel  = (obj_pos - self.prev_obj_pos) / dt
+
+        vel_diff = np.linalg.norm(hand_vel - obj_vel)
+
+        grasp = np.exp(-10.0 * dist_r) * np.exp(-1.5 * vel_diff)
+
+        # -------------------
+        # success
+        # -------------------
+        lift_success = ((dist_z-self.obj_init_z)>0.02)
+        released = not OU.check_obj_grasped(self, "obj")
+        in_bowl = self._apple_contacts_bowl()
+        success = float(in_bowl and released)
+
+        obj_speed = np.linalg.norm(obj_vel)
+
+        self.prev_gripper_pos = gripper_pos.copy()
+        self.prev_obj_pos = obj_pos.copy()
+
+        return {
+            # core signals
+            "reach": reach,
+            "grasp": grasp,
+            "lift": lift,
+            "place": place,
+
+            # geometry
+            "dist_r": dist_r,
+            "dist_p": dist_p,
+            "dist_z": dist_z,
+
+            # dynamics
+            "obj_vel": obj_speed,
+
+            # terminal
+            "lift_success": lift_success,
+            "final_success": success
+        }
+
+    def compute_reward(self, diag):
+
+        reward = (
+            1.0 * diag["reach"] +
+            3.0 * (self.prev_dist_r - diag["dist_r"]) +
+            2.0 * diag["grasp"] +
+            3.0 * diag["grasp"] * diag["place"] +
+            4.0 * diag["grasp"] * (self.prev_dist_z - diag["dist_z"]) +            
+            5.0 * diag["lift"] * (self.prev_dist_p - diag["dist_p"]) +
+            10.0 * diag["final_success"]
+            )
+
+        return reward
+
+    def reset(self):
+        obs = super().reset()
+        self.prev_dist_r = None
+        self.prev_dist_p = None
+        self.prev_dist_z = None        
+        self.prev_gripper_pos = None
+        self.prev_obj_pos = None
+
+        obj_pos = self.sim.data.body_xpos[self.obj_body_id["obj"]]
+        self.obj_init_z = obj_pos[2]
+
+        return obs
  
+    def step(self, action):
+
+        obs, _, done, info = super().step(action)
+
+        diag = self.compute_diagnostics()
+
+        reward = self.compute_reward(diag)
+
+        # update info WITHOUT duplication
+        info.update(diag)
+
+        # update memory AFTER computation
+        self.prev_dist_r = diag["dist_r"]
+        self.prev_dist_p = diag["dist_p"]
+        self.prev_dist_z = diag["dist_z"]       
+
+        self.prev_gripper_pos = self.sim.data.site_xpos[
+            self.robots[0].eef_site_id["right"]
+        ].copy()
+
+        self.prev_obj_pos = self.sim.data.body_xpos[
+            self.obj_body_id["obj"]
+        ].copy()
+
+        return obs, reward, done, info
 
 # Example of how to register this environment with robosuite if needed
 def register_custom_env():

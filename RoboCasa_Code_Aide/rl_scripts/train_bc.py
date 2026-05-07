@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import sys
 import argparse
 from pathlib import Path
 
@@ -25,7 +26,9 @@ from robocasa.utils.lerobot_utils import (
     get_episode_model_xml,
     get_episode_meta  
 )
-  
+
+# Add parent directory to path to import env module
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Custom imports
 from env import SimpleBC, SimpleBC2
 from env import load_expert_data, load_expert_data_with_obj
