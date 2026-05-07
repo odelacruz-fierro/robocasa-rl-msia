@@ -57,16 +57,19 @@ Training script is in the folder rl_scripts and allows to train models for three
 - (3) Pick & Place task with curriculum learning
 
 **Arguments**
-    - --n_envs, "Number of parallel environments"
-    - --task, "Task name" ((1) - "MicrowavePressButton", (2) - "PnPCounterToBowl", (3) - "PnPBowl")
-    - --headless, "Run without renderer", True by default
-    - --seed, "Random seed"
-    - --steps, "Number of training steps"
-    - --device, "Device for training"
+- --n_envs, "Number of parallel environments"
+- --task, "Task name" ((1) - "MicrowavePressButton", (2) - "PnPCounterToBowl", (3) - "PnPBowl")
+- --headless, "Run without renderer", True by default
+- --seed, "Random seed"
+- --steps, "Number of training steps"
+- --device, "Device for training"
 
 **Examples**
-- (1) > python train_robocasa.py --task "MicrowavePressButton" --steps 1_000_000 --device "cuda"
-- (2) > python train_robocasa.py --task "PnPCounterToBowl" --steps 2_000_000 --device "cuda"
-- (3) > python train_robocasa.py --task "PnPBowl" --steps 3_000_000 --device "cuda"
+- (1) Press Button
+  > python train_robocasa.py --task "MicrowavePressButton" --steps 1_000_000 --device "cuda"
+- (2) Pick & Place (Reward shaping)
+  > python train_robocasa.py --task "PnPCounterToBowl" --steps 2_000_000 --device "cuda"
+- (3) Pick & Place (Curriculum)
+  > python train_robocasa.py --task "PnPBowl" --steps 3_000_000 --device "cuda"
 
 
