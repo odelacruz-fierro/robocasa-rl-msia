@@ -72,7 +72,7 @@ $$
 r_{cone} = 0.3 \cdot (1-r_{angle}) \cdot e^{-3d_{euc}}
 $$
 
-où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)
+où $r_{angle}= \frac{d_{radiale}}{\max(\tan(\theta)\, d_{axiale}, \epsilon)$
 
 - $r_{success}$ recompense le fait d'allumer le micro-onde. Pour se faire on récupère le résultat de la methode ```_check_success``` de la classe ```MicrowavePressButton``` dans l'environnement de Robocasa.
 
