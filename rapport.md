@@ -136,3 +136,184 @@ Enfin, les paramètres d'entropy ont un impact significatif. Nous utilisions un 
 
 Nous ne sommes pas parvenus à stabiliser un modèle réussi à réaliser la tâche de façon fiable, mais les différentes tentatives furent très formatrices. Pour améliorer notre solution, il faudrait essayer d'utiliser des paramètres encore plus conservateurs, mais tenter de lancer un entraînement sur un nombre extrêmement important de steps.
 
+
+## 5) Apprentissage par imitation pour une tâche de pick and place
+
+L'apprentissage par renforcement est un outil qui permet au robot de découvrir des stratégies qu'un humain n'aurait pas forcément implémenté. Cependant, comme nous avons pu le constater dans les sections précédantes, mettre en place un apprentissage avec reward shaping reste un approche très manuelle et qui demande énormément de ressources en termes de puissance de calcul et de temps. De plus, cette méhode peut mener à des comportements absurdes.
+
+Suite à ce constat nous avons exploré **l'apprentissage par imitation** pour résoudre la tâche de "Pick and Place" : au lieu de laisser le robot deviner, on lui montre quoi faire.
+
+### **5.1 Behavioral Cloning**
+
+ Les étapes de cette méthode sont les suivantes:
+
+ - On collecte des données (via téléopération ou démonstration humaine)
+ - et on entraîne un réseau de neurones (MLP) à prédire l'action suivante en fonction des observations.
+
+ C'est cette approche que nous avons implémenté afin d'explorer ses apports lors de la réalisation d'une tâche atomique de type "Pick and Place".
+
+### **5.2 RoBoCASA Dataset**
+
+Ce dataset, issu du projet RoboCasa, représente un ensemble massif de données de démonstration destiné à l'entraînement de robots dans des environnements domestiques (cuisines).
+
+Les données sont divisées entre un dataset de pré-entraînement (très large et diversifié) et un dataset cible (plus spécifique). Dans notre cas, nous avons privilégié les données cibles (donc de meilleure qualité) pour une tâche atomique de type `PickPlaceCounterToCabinet`.
+
+Le dataset utilisé peut être téléchargé avec la comande suivante :
+
+`python -m robocasa.scripts.download_datasets --tasks PickPlaceCounterToCabinet`
+
+Pour plus d'information sur le dataset : [RoBo CASA Dataset](https://robocasa.ai/docs/build/html/datasets/datasets_overview.html)
+
+
+### **5.3 Architecture MLP**
+
+Nous avons implémenté deux architectures ayant pour objectif de nous servir de baselines pour l'objectif recherché : 
+
+- **SimpleBC**, qui utilise l'état proprioceptif du robot (16 dimensions) comme données d'entrée, et
+
+- **SimpleBC2** qui prend en entrée l'état proprioceptif du robot (16 dimensions) plus l'état des objets (14 dimensions).
+
+#### **SimpleBC**
+
+C'est un MLP à trois couches cachées adoptant une structure en expansion puis compression:
+
+- Le réseau projette d'abord l'état proprioceptif de dimension 16 dans un espace de caractéristiques de dimension 256, l'élargit à 512 pour apprendre des représentations intermédiaires plus riches, puis le comprime à nouveau à 256 avant de prédire l'action en dimension 12.
+
+Puisque l'entrée se limite à l'état proprioceptif (sans la position de l'objet), le réseau doit apprendre implicitement la relation entre la pose du robot et l'action correcte uniquement à partir des données. La couche intermédiaire plus large (512) offre une capacité supplémentaire pour capturer ces dépendances non linéaires.
+
+**Limites** :
+Sans l'état de l'objet en entrée, le réseau est incapable de s'adapter à différentes positions de ce dernier. Il se contente concrètement de mémoriser les schémas de trajectoires présents dans les données d'entraînement.
+
+
+#### **SimpleBC2**
+
+C'est un MLP plus léger à deux couches cachées avec une largeur uniforme (256 dimensions seulement).
+
+- L'entrée de dimension 30 concatène l'état proprioceptif (16 dimensions) et l'état des objets (14 dimensions), incluant des informations critiques comme la position relative entre la pince et l'objet (`obj_to_robot0_eef_pos`).
+
+```
+class SimpleBC(nn.Module):
+    """Behavior Cloning MLP policy."""
+
+    def __init__(self, input_dim=16, output_dim=12):
+        super(SimpleBC, self).__init__()
+
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, 256),
+            nn.ReLU(),
+
+            nn.Linear(256, 512),
+            nn.ReLU(),
+
+            nn.Linear(512, 256),
+            nn.ReLU(),
+
+            nn.Linear(256, output_dim) 
+        )
+    
+    def forward(self, x):
+        return self.net(x)
+```
+
+Grâce à l'inclusion explicite de l'état de l'objet (notamment le vecteur relatif pince-objet), la mise en correspondance entre l'observation et l'action est beaucoup plus directe. Un réseau moins profond est suffisant, car l'entrée encode déjà les informations les plus pertinentes pour la tâche.
+
+Cette architecture a reproduit volontairement la structure de l'acteur SAC de Stable Baselines3. Ce choix de conception permet un transfert direct des poids pré-entraînés par Behavioral Cloning vers un entraînement par Reinforcement Learning (SAC). Cette dernière approche n'est pas implémentée dans les présents travaux.
+
+Actor architecture :
+
+```
+Actor(
+  (features_extractor): FlattenExtractor(
+    (flatten): Flatten(start_dim=1, end_dim=-1)
+  )
+  (latent_pi): Sequential(
+    (0): Linear(in_features=96, out_features=256, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=256, out_features=256, bias=True)
+    (3): ReLU()
+  )
+  (mu): Linear(in_features=256, out_features=12, bias=True)
+  (log_std): Linear(in_features=256, out_features=12, bias=True)
+)
+```
+
+SimpleBC2 code architecture :
+
+```
+class SimpleBC2(nn.Module):
+    """Lighter Behavior Cloning MLP policy as in SAC"""
+
+    def __init__(self, input_dim=30, output_dim=12):
+        super(SimpleBC2, self).__init__()
+
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, 256),
+            nn.ReLU(),
+
+            nn.Linear(256, 256),
+            nn.ReLU(),
+
+            nn.Linear(256, output_dim) 
+        )
+    
+    def forward(self, x):
+        return self.net(x)
+```
+
+
+### **5.4 Résultats**
+
+#### **Entraînement du MLP**
+
+Plusieurs entraînements ont été menés afin d'identifier le modèle qui permettait de réussir la tâche atomique de "Pick and Place". Quatre configurations d'entraînements ont été testées :
+
+- **Scénario 1** :
+    - MLP : `SimpleBC`
+    - Données d'entrée : l'état proprioceptif du robot (16 dimensions)
+    - Cross-validation : Non (entraînement sur la totalité du dataset)
+
+- **Scénario 2** :
+    - MLP : `SimpleBC`
+    - Données d'entrée : l'état proprioceptif du robot (16 dimensions)
+    - Cross-validation : Oui
+
+- **Scénario 3** :
+    - MLP : `SimpleBC2`
+    - Données d'entrée : l'état proprioceptif du robot (16 dimensions) + l'état des objets (14 dimensions)
+    - Cross-validation : Non (entraînement sur la totalité du dataset)
+
+- **Scénario 4** :
+    - MLP : `SimpleBC2`
+    - Données d'entrée : l'état proprioceptif du robot (16 dimensions) + l'état des objets (14 dimensions)
+    - Cross-validation : Oui
+
+#### **Tests des scénarios**
+
+- L'objet choisi pour nos tests c'est une pomme. Une fois qu'un modèle a été entraîné pour chaque scénario, ceux-ci ont été lancés et intégrés à tour de rôle dans la pipeline d'évaluation.
+
+- Les scénarios 1 et 2 permettent au robot de se rapprocher de l'objet cible mais il arrive systématiquement à côté de l'objet cible.
+
+- Le scénario 4 permet de se rapprocher de l'objet cible et de le toucher mais sans être capable de le saisir.
+
+- Finalement c'est le scénario 3 qui a donnée le meilleur résultat: il se rapproche de l'objet et est capable de le placer dans le placard. 
+
+---
+**C'est donc le modèle qui correspond au scénario 3 et la video qui lui correspond qui sont inclus dans le livrable de ce projet.**
+
+---
+
+#### **Discussion**
+
+- La mise en application d'une approche par imitation de tye behavioral cloning a permis de mettre en place une tâche de "Pick and Place"
+
+- Cette approche a montré une limite d'un point  de vue généralisation. Certes le modèle correspondant au Scénario 3 permet d'effectuer la tâche en question avec succès, il ne permet pas de réussir avec d'autres objets, *e.g.* une bouteille, une carrotte. 
+
+- Il est important de noter que le modèle utilisé dans le scénario 4, même si moins pertinent que le scénario 3, c'est le seul qui met en application la cross-validation. L'image ci-dessous montre l'évolution de la fonction de perte lors de l'entraînement.
+
+```
+PLACE_HOLDER_IMAGE
+loss_plot_robot_w_obs_w_cv.png
+```
+
+- Malgré les inconvenients évoqués ci-dessus, le behavioral cloning nous a permis d'atteindre l'objectif recherché.
+
