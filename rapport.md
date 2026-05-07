@@ -588,6 +588,10 @@ Plusieurs entraînements ont été menés afin d'identifier le modèle qui perme
 - `models/bc_model_robot_w_obs_no_cv.pth` contient le modèle.
 
 - `videos/BehavioralCloning.mp4` pour la vidéo.
+- 
+<video width="512" height="512" controls>
+  <source src="videos/BehavioralCloning.mp4" type="video/mp4">
+</video>
 
 ---
 
