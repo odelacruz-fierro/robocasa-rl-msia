@@ -40,7 +40,7 @@ $$
 
 Les distances utilisé pour calculer r_{reach} et r_{cone} sont :
 - distance euclidienne : $d_{euc}$
-$
+$$
 d_{euc}=||pos_{bouton}-pos{pince}||
 $$
 
